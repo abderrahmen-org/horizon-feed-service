@@ -2,18 +2,21 @@
 
 Sends new and changed posts to the web and mobile apps live, for Horizon, our university social network.
 
-This is the starting point: the service runs and answers `/health`. We build the rest card by card on [our board](https://github.com/orgs/abderrahmen-org/projects/1).
+We build it card by card on [our board](https://github.com/orgs/abderrahmen-org/projects/1).
 
 ## Run it
 
 ```bash
 npm install
 npm test
-npm start        # then open http://localhost:3003/health
+docker run --rm -d -p 6379:6379 redis:7-alpine
+JWT_SECRET=dev npm start        # then open http://localhost:3003/health
 ```
 
 To run all of Horizon together, see [horizon-infra](https://github.com/abderrahmen-org/horizon-infra).
 
-## What it has to do
+## How it works
 
-The requests, the answers and the settings are agreed in [API.md](https://github.com/abderrahmen-org/horizon-infra/blob/main/docs/API.md).
+An app connects with Socket.IO and its sign-in token. [src/live.js](src/live.js) checks the token, and puts the connection in a room named after the person. Whatever we send to that room reaches all their open tabs, and nobody else.
+
+The events, the token and the settings are agreed in [API.md](https://github.com/abderrahmen-org/horizon-infra/blob/main/docs/API.md).

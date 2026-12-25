@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { createServer } from 'node:http';
 import jwt from 'jsonwebtoken';
 import { io as connect } from 'socket.io-client';
@@ -9,20 +9,27 @@ import { openLiveFeed } from '../src/live.js';
 const SECRET = 'test-secret';
 const tokenFor = (id, options) => jwt.sign({ sub: id, name: id, role: 'student', jti: `token-of-${id}` }, SECRET, options);
 
-// Stands in for Redis, where user-service keeps the tokens that are signed out.
-const signedOut = new Set();
-const redis = { exists: async (key) => Number(signedOut.has(key)) };
+// Stands in for Redis: the tokens that are signed out, and the channel where post-service announces its changes.
+class FakeRedis extends EventEmitter {
+  keys = new Set();
+  channels = new Set();
+  async exists(key) { return Number(this.keys.has(key)); }
+  async subscribe(channel) { this.channels.add(channel); }
+  publish(channel, message) { if (this.channels.has(channel)) this.emit('message', channel, message); }
+  announce(type, id, audience) { this.publish('post-events', JSON.stringify({ type, post: { id }, audience })); }
+}
 
 // Starts the service on a free port, and closes it when the test is over.
-async function start(t) {
+async function start(t, redis = new FakeRedis()) {
   const server = createServer().listen(0);
   await once(server, 'listening');
-  const io = openLiveFeed(server, { redis, jwtSecret: SECRET });
+  const io = openLiveFeed(server, { redis, subscriber: redis, jwtSecret: SECRET });
   t.after(() => io.close());
-  return { io, url: `http://localhost:${server.address().port}` };
+  return { io, redis, url: `http://localhost:${server.address().port}` };
 }
 
 // Connects the way the apps do. `answer` becomes 'connected', or the reason why the service refuses.
+// `received` becomes the list of changes up to the post "last". It stops waiting after 2 seconds, so a missing change fails the test.
 function open(t, url, token) {
   const socket = connect(url, { transports: ['websocket'], auth: { token }, reconnection: false, forceNew: true });
   t.after(() => socket.close());
@@ -30,7 +37,15 @@ function open(t, url, token) {
     socket.on('connect', () => resolve('connected'));
     socket.on('connect_error', (err) => resolve(err.message));
   });
-  return { socket, answer };
+  const received = new Promise((resolve) => {
+    const changes = [];
+    socket.onAny((type, post) => {
+      changes.push(`${type} ${post.id}`);
+      if (post.id === 'last') resolve(changes);
+    });
+    setTimeout(resolve, 2000, changes).unref();
+  });
+  return { socket, answer, received };
 }
 
 test('someone who is signed in gets a live connection', async (t) => {
@@ -53,8 +68,8 @@ test('a wrong token is refused', async (t) => {
 });
 
 test('a signed-out token is refused', async (t) => {
-  const { url } = await start(t);
-  signedOut.add('revoked:token-of-omar');
+  const { url, redis } = await start(t);
+  redis.keys.add('revoked:token-of-omar');
   assert.equal(await open(t, url, tokenFor('omar')).answer, 'Not signed in');
 });
 
@@ -73,4 +88,32 @@ test('all open tabs of a person receive the same, and nobody else does', async (
   assert.equal(await received.tab1, 'for Lina');
   assert.equal(await received.tab2, 'for Lina');
   assert.equal(await received.other, 'for everyone');
+});
+
+test('a change reaches its audience, and nobody else', async (t) => {
+  const { url, redis } = await start(t);
+  const lina = open(t, url, tokenFor('lina'));
+  const omar = open(t, url, tokenFor('omar'));
+  await Promise.all([lina.answer, omar.answer]);
+
+  redis.announce('post.created', 'for-lina', ['lina', 'sami']);
+  redis.announce('post.updated', 'last', ['lina', 'omar']);
+
+  assert.deepEqual(await lina.received, ['post.created for-lina', 'post.updated last']);
+  assert.deepEqual(await omar.received, ['post.updated last']);
+});
+
+test('with two copies of the service, everyone still receives each change once', async (t) => {
+  const redis = new FakeRedis();
+  const first = await start(t, redis);
+  const second = await start(t, redis);
+  const lina = open(t, first.url, tokenFor('lina'));
+  const omar = open(t, second.url, tokenFor('omar'));
+  await Promise.all([lina.answer, omar.answer]);
+
+  redis.announce('post.created', 'new', ['lina', 'omar']);
+  redis.announce('post.updated', 'last', ['lina', 'omar']);
+
+  assert.deepEqual(await lina.received, ['post.created new', 'post.updated last']);
+  assert.deepEqual(await omar.received, ['post.created new', 'post.updated last']);
 });

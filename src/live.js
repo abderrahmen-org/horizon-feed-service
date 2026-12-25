@@ -2,7 +2,7 @@ import jwt from 'jsonwebtoken';
 import { Server } from 'socket.io';
 
 // Gives everyone who is signed in a live connection, as API.md describes.
-export function openLiveFeed(server, { redis, jwtSecret }) {
+export function openLiveFeed(server, { redis, subscriber, jwtSecret }) {
   // Only WebSockets. The other way, long polling, breaks when more than one copy of this service runs.
   const io = new Server(server, { transports: ['websocket'] });
 
@@ -21,6 +21,14 @@ export function openLiveFeed(server, { redis, jwtSecret }) {
 
   // Every person has a room named after their id, so all their open tabs receive the same.
   io.on('connection', (socket) => socket.join(socket.data.userId));
+
+  // post-service announces every change to a post on this channel. Every copy of this service hears all of them,
+  // and passes each one on to the people who are connected to it.
+  subscriber.subscribe('post-events');
+  subscriber.on('message', (channel, message) => {
+    const { type, post, audience } = JSON.parse(message);
+    io.to(audience).emit(type, post);
+  });
 
   return io;
 }

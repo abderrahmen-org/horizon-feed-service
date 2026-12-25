@@ -1,0 +1,20 @@
+{
+  "name": "horizon-feed-service",
+  "version": "1.0.0",
+  "description": "Sends new and changed posts to the apps live",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
+  }
+}

@@ -103,6 +103,21 @@ test('a change reaches its audience, and nobody else', async (t) => {
   assert.deepEqual(await omar.received, ['post.updated last']);
 });
 
+test('a broken message reaches nobody, and the service keeps working', async (t) => {
+  const log = t.mock.method(console, 'error', () => {});
+  const { url, redis } = await start(t);
+  const lina = open(t, url, tokenFor('lina'));
+  await lina.answer;
+
+  redis.publish('post-events', 'not json');
+  redis.publish('post-events', JSON.stringify({ type: 'post.created', post: { id: 'no-audience' } }));
+  redis.announce('post.created', 'empty-audience', []);
+  redis.announce('post.created', 'last', ['lina']);
+
+  assert.deepEqual(await lina.received, ['post.created last']);
+  assert.equal(log.mock.callCount(), 2);
+});
+
 test('with two copies of the service, everyone still receives each change once', async (t) => {
   const redis = new FakeRedis();
   const first = await start(t, redis);

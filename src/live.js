@@ -26,8 +26,14 @@ export function openLiveFeed(server, { redis, subscriber, jwtSecret }) {
   // and passes each one on to the people who are connected to it.
   subscriber.subscribe('post-events');
   subscriber.on('message', (channel, message) => {
-    const { type, post, audience } = JSON.parse(message);
-    io.to(audience).emit(type, post);
+    try {
+      const { type, post, audience } = JSON.parse(message);
+      // Socket.IO sends to everyone when the list of rooms is empty, so stop here.
+      if (audience.length === 0) return;
+      io.to(audience).emit(type, post);
+    } catch (err) {
+      console.error('Ignored a broken message on post-events:', err.message);
+    }
   });
 
   return io;

@@ -57,3 +57,20 @@ test('a signed-out token is refused', async (t) => {
   signedOut.add('revoked:token-of-omar');
   assert.equal(await open(t, url, tokenFor('omar')).answer, 'Not signed in');
 });
+
+test('all open tabs of a person receive the same, and nobody else does', async (t) => {
+  const { io, url } = await start(t);
+  const people = { tab1: 'lina', tab2: 'lina', other: 'omar2' };
+  const received = {};
+  for (const [tab, person] of Object.entries(people)) {
+    const { socket, answer } = open(t, url, tokenFor(person));
+    received[tab] = new Promise((resolve) => socket.once('news', resolve));
+    await answer;
+  }
+  io.to('lina').emit('news', 'for Lina');
+  io.emit('news', 'for everyone'); // the first news for Omar, so we know that he missed the one for Lina
+
+  assert.equal(await received.tab1, 'for Lina');
+  assert.equal(await received.tab2, 'for Lina');
+  assert.equal(await received.other, 'for everyone');
+});

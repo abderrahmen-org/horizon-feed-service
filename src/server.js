@@ -9,6 +9,9 @@ const server = createApp().listen(PORT, (err) => {
   if (err) throw err;
   console.log(`feed-service listening on ${PORT}`);
 });
-const io = openLiveFeed(server, { redis: new Redis(REDIS_URL), jwtSecret: JWT_SECRET });
+// Redis allows nothing else on a connection that listens to a channel, so that needs a connection of its own.
+// It keeps trying until Redis is there. Without that setting, it would give up after about 10 seconds.
+const redis = new Redis(REDIS_URL);
+const io = openLiveFeed(server, { redis, subscriber: redis.duplicate({ maxRetriesPerRequest: null }), jwtSecret: JWT_SECRET });
 // Docker and Kubernetes send SIGTERM before they stop a container: close the live connections, so the apps connect to another copy.
 process.on('SIGTERM', () => io.close(() => process.exit(0)));

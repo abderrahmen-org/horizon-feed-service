@@ -19,4 +19,6 @@ To run all of Horizon together, see [horizon-infra](https://github.com/abderrahm
 
 An app connects with Socket.IO and its sign-in token. [src/live.js](src/live.js) checks the token, and puts the connection in a room named after the person. Whatever we send to that room reaches all their open tabs, and nobody else.
 
+After every new post, like, comment or share, post-service publishes a message on the Redis channel `post-events`, with the ids of the people who may see it. We pass it on to the rooms of these people. Every copy of this service hears every message, so it doesn't matter which copy someone is connected to.
+
 The events, the token and the settings are agreed in [API.md](https://github.com/abderrahmen-org/horizon-infra/blob/main/docs/API.md).
